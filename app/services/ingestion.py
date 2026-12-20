@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.observability import INGESTION_RUNS
@@ -80,19 +81,29 @@ def ingest_file(
     source_format = source_format_from_filename(filename)
     checksum = hashlib.sha256(body).hexdigest()
 
-    if idempotency_key:
+    dataset_id = dataset.id
+
+    def find_replay() -> IngestionRun | None:
+        if idempotency_key is None:
+            return None
         existing = db.scalar(
             select(IngestionRun).where(
-                IngestionRun.dataset_id == dataset.id,
+                IngestionRun.dataset_id == dataset_id,
                 IngestionRun.idempotency_key == idempotency_key,
             )
         )
-        if existing:
-            if existing.checksum_sha256 != checksum:
-                raise IdempotencyConflict(
-                    "The supplied Idempotency-Key was already used with different content"
-                )
-            return existing, True
+        if existing is None:
+            return None
+        if existing.checksum_sha256 != checksum:
+            raise IdempotencyConflict(
+                "The supplied Idempotency-Key was already used with different content"
+            )
+        if existing.status == "failed":
+            raise RuntimeError("Raw object storage write failed")
+        return existing
+
+    if existing := find_replay():
+        return existing, True
 
     contract = get_active_contract(db, dataset.id)
     try:
@@ -122,7 +133,16 @@ def ingest_file(
         quality_report=quality_report,
     )
     db.add(run)
-    db.flush()
+    try:
+        # Claim the unique dataset/key pair before touching object storage.
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        # A concurrent request may have committed between lookup and flush.
+        # If there is no winning row, preserve the original database error.
+        if existing := find_replay():
+            return existing, True
+        raise
 
     now = datetime.now(UTC)
     prefix = "raw" if quality_report["status"] == "passed" else "quarantine"
