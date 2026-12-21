@@ -67,7 +67,11 @@ sequenceDiagram
 | `rejected` | Source or contract quality failed | Yes, in `quarantine/` | Repair source/contract and submit a new key |
 | `failed` | Platform could not persist the source | No durable URI guaranteed | Retry with the same source after the platform recovers |
 
-An identical payload with the same `Idempotency-Key` returns the already-completed run. Reusing a key with different bytes returns `409 Conflict`.
+A unique dataset/key pair reserves the run before the first object write. If two
+requests race, the losing transaction rolls back and reads the committed run.
+Identical bytes replay the same result, including a storage failure (HTTP 502).
+Changed bytes return HTTP 409. Rejected data remains in quarantine. No second
+write occurs on replay. A new key starts a fresh attempt after a storage failure.
 
 ## Data contracts and quality
 

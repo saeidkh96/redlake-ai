@@ -160,7 +160,9 @@ async def upload_file(
     response: Response,
     request: Request,
     file: UploadFile = File(...),
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(
+        default=None, alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"\S"
+    ),
     db: Session = Depends(get_db),
 ) -> IngestionResponse:
     dataset = _dataset_or_404(db, dataset_name)

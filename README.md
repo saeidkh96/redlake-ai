@@ -45,7 +45,11 @@ flowchart TD
 - CSV and JSON batch ingestion through a documented FastAPI API.
 - Schema profiling, required-field/type checks, and a quality report stored with each run.
 - Immutable raw-zone capture for accepted input and quarantine capture for rejected input.
-- SHA-256 content fingerprints and `Idempotency-Key` replay protection.
+- SHA-256 content fingerprints and per-dataset `Idempotency-Key` replay protection.
+  Omit the header for independent uploads or supply 1–128 characters with at least
+  one non-whitespace character. Concurrent copies share one stored object.
+  The same key with changed bytes returns HTTP 409. If storage failed, retries
+  with that key retain HTTP 502. Use a new key after restoring storage.
 - PostgreSQL/MinIO Docker Compose environment plus a local SQLite/filesystem development mode.
 - Database migration, unit/API tests, structured logs, request IDs, Prometheus metrics, health probes, CI, and release documentation.
 
